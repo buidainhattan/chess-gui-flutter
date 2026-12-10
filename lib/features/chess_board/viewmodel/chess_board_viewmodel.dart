@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:chess_app/core/basics/helper_methods.dart';
 import 'package:chess_app/core/constants/all_enum.dart';
 import 'package:chess_app/core/controllers/audio_controller.dart';
 import 'package:chess_app/core/engine_interface/engine_bridge_factory.dart';
@@ -23,7 +22,7 @@ class ChessBoardViewmodel extends ChangeNotifier {
   final EngineBridgeInterface _engineBridge = getEngineBridge();
   final MoveManager _moveManager = MoveManager();
 
-  late final StreamSubscription _opponentMoveSubscription;
+  StreamSubscription? _opponentMoveSubscription;
   late final StreamSubscription _redoSignalSubscription;
 
   // <--- State to control GUI --->
@@ -31,6 +30,8 @@ class ChessBoardViewmodel extends ChangeNotifier {
   Sides get playerOneSide => _playerOneSide;
   bool get isPOVTurn =>
       _playerOneSide == _matchManagerService.matchState.activeSide;
+  bool get _isRemoteTurn =>
+      _sessionService.isOnline && !_matchManagerService.isPlayerOneTurn();
 
   late BoardState _boardState;
   BoardState get boardState => _boardState;
@@ -132,10 +133,12 @@ class ChessBoardViewmodel extends ChangeNotifier {
 
     if (_sessionService.isOnline) {
       _opponentMoveSubscription = _sessionService.opponentMoveStream.listen((
-        newState,
+        remote,
       ) async {
-        final (:from, :to) = moveStringToIndices(newState);
-        final MoveModel move = _moveManager.getMove(from, to);
+        final (:from, :to, :promotion) = remote;
+        final MoveModel move = promotion == null
+            ? _moveManager.getMove(from, to)
+            : _moveManager.getPromotionMove(from, to, promotion);
         await _makeMove(move);
       });
     }
@@ -200,7 +203,7 @@ class ChessBoardViewmodel extends ChangeNotifier {
       case MoveFlags.doublePawnPush:
         _matchManagerService.setEnPassantTarget(toSquare);
       case (MoveFlags.promotion || MoveFlags.promotionCapture):
-        if (!_matchManagerService.botEnabled) {
+        if (!_matchManagerService.botEnabled && !_isRemoteTurn) {
           _boardState = _boardState.copyWith(
             isPromotion: true,
             promoteSquareIndex: toSquare,
@@ -209,7 +212,7 @@ class ChessBoardViewmodel extends ChangeNotifier {
             _openPromotionOverlay();
           }
         } else {
-          if (_matchManagerService.isPlayerTwoTurn()) {
+          if (_isRemoteTurn || _matchManagerService.isPlayerTwoTurn()) {
             PieceTypes? piecePromotedTo = move.piecePromotedTo;
             _botPromotePiece(fromSquare, piecePromotedTo);
           }
@@ -231,7 +234,7 @@ class ChessBoardViewmodel extends ChangeNotifier {
     _deSelectPiece();
     notifyListeners();
 
-    if (_confirmMovesSetting) {
+    if (_confirmMovesSetting && !_isRemoteTurn) {
       if (!_isDragged) {
         await Future.delayed(Duration(milliseconds: _animationSpeed.value));
         notifyListeners();
@@ -262,8 +265,15 @@ class ChessBoardViewmodel extends ChangeNotifier {
       }
     }
 
+    _sendIfOnline(move);
     _engineBridge.makeMove(move.index);
     await _endTurn(pieceToMove.type, move);
+  }
+
+  void _sendIfOnline(MoveModel move) {
+    if (_sessionService.isOnline && _matchManagerService.isPlayerOneTurn()) {
+      _sessionService.makeMove(move);
+    }
   }
 
   Future<void> _unMakeMove(int loopCount) async {
@@ -373,16 +383,7 @@ class ChessBoardViewmodel extends ChangeNotifier {
     if (from == null || to == null) return;
 
     MoveModel move = _moveManager.getMove(from, to);
-    String moveString = toCustomMoveData(move);
 
-    if (_confirmMovesSetting) {
-      await _makeMove(move).then((_) {
-        _sessionService.makeMove(moveString);
-      });
-      return;
-    }
-
-    _sessionService.makeMove(moveString);
     await _makeMove(move);
   }
 
@@ -414,6 +415,7 @@ class ChessBoardViewmodel extends ChangeNotifier {
     if (squareIndex == null) return;
 
     MoveModel move = _moveManager.getPromotionMove(
+      _boardState.preFrom!,
       squareIndex,
       piecePromotedTo,
     );
@@ -432,6 +434,7 @@ class ChessBoardViewmodel extends ChangeNotifier {
 
     notifyListeners();
 
+    _sendIfOnline(move);
     _engineBridge.makeMove(move.index);
     await _endTurn(PieceTypes.pawn, move);
   }
@@ -560,7 +563,7 @@ class ChessBoardViewmodel extends ChangeNotifier {
     _settingsService.animationSpeedValue.removeListener(
       _onAnimationSpeedChanged,
     );
-    _opponentMoveSubscription.cancel();
+    _opponentMoveSubscription?.cancel();
     _redoSignalSubscription.cancel();
     _matchManagerService.resultNotifier.removeListener(_onMatchEnd);
     super.dispose();

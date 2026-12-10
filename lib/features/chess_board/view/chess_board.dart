@@ -214,7 +214,9 @@ class ChessBoard extends StatelessWidget {
                                 if (chessBoardViewmodel
                                         .pieceMovementTypeSetting !=
                                     PieceMovementType.drag) {
-                                  chessBoardViewmodel.onSquareTapped(index);
+                                  chessBoardViewmodel.onSquareTapped(
+                                    pieceModel.index,
+                                  );
                                 }
                               },
                               child: IgnorePointer(
@@ -273,9 +275,16 @@ class ChessBoard extends StatelessWidget {
                     return Positioned.fill(
                       child: PromotionOverlay(
                         sideToMove: chessBoardViewmodel.boardState.activeSide,
-                        file:
-                            chessBoardViewmodel.boardState.promoteSquareIndex! %
-                            8,
+                        file: isPlayerOneWhite
+                            ? chessBoardViewmodel
+                                      .boardState
+                                      .promoteSquareIndex! %
+                                  8
+                            : 7 -
+                                  chessBoardViewmodel
+                                          .boardState
+                                          .promoteSquareIndex! %
+                                      8,
                         isPOVPromote: chessBoardViewmodel.isPOVTurn,
                         boardSize: size,
                         onPieceSelected: (piece) => chessBoardViewmodel
@@ -298,7 +307,7 @@ class ChessBoard extends StatelessWidget {
 
                     return Positioned.fill(
                       child: ConfirmOverlay(
-                        squareIndex: toSquare,
+                        squareIndex: isPlayerOneWhite ? toSquare : 63 - toSquare,
                         boardSize: size,
                         confirmCompleter: moveCompleter,
                         pieceWidget: Piece(

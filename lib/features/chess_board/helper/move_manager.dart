@@ -3,7 +3,7 @@ import 'package:chess_app/features/chess_board/model/move_model.dart';
 
 class MoveManager {
   List<MoveModel> _moveList = [];
-  final Map<int, MoveModel> _movePromotionList = {};
+  final Map<(int, int, PieceTypes), MoveModel> _movePromotionList = {};
   final Map<int, Map<int, int>> _moveMap = {};
 
   void populateMoveMap(List<MoveModel> moveList) {
@@ -18,7 +18,7 @@ class MoveManager {
       int to = move.to;
 
       if (flag == MoveFlags.promotion || flag == MoveFlags.promotionCapture) {
-        _movePromotionList[to * move.piecePromotedTo!.value] ??= move;
+        _movePromotionList[(from, to, move.piecePromotedTo!)] = move;
       }
 
       _moveMap[from] ??= {};
@@ -38,7 +38,7 @@ class MoveManager {
     return _moveList[index];
   }
 
-  MoveModel getPromotionMove(int to, PieceTypes piecePromotedTo) {
-    return _movePromotionList[to * piecePromotedTo.value]!;
+  MoveModel getPromotionMove(int from, int to, PieceTypes piecePromotedTo) {
+    return _movePromotionList[(from, to, piecePromotedTo)]!;
   }
 }

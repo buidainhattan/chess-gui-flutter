@@ -5,11 +5,23 @@ import 'package:socket_io_client/socket_io_client.dart'
 
 import 'package:chess_app/core/constants/all_enum.dart';
 import 'package:chess_app/features/main_menu/model/time_setting_model.dart';
+import 'package:chess_app/features/chess_board/model/move_model.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+typedef RemoteMove = ({int from, int to, PieceTypes? promotion});
+
 class SessionService extends ChangeNotifier {
   static const _tokenKey = "guest_token";
+  static const _promotionCodes = {
+    PieceTypes.knight: "n",
+    PieceTypes.bishop: "b",
+    PieceTypes.rook: "r",
+    PieceTypes.queen: "q",
+  };
+  static final _promotionTypes = {
+    for (final e in _promotionCodes.entries) e.value: e.key,
+  };
   late final IO.Socket _socket = _createSocket();
 
   bool _isOnline = false;
@@ -23,9 +35,9 @@ class SessionService extends ChangeNotifier {
   Sides _playerSide = Sides.white;
   Sides get playerSide => _playerSide;
 
-  final StreamController<String> _opponentMoveController =
-      StreamController<String>.broadcast();
-  Stream<String> get opponentMoveStream => _opponentMoveController.stream;
+  final StreamController<RemoteMove> _opponentMoveController =
+      StreamController<RemoteMove>.broadcast();
+  Stream<RemoteMove> get opponentMoveStream => _opponentMoveController.stream;
 
   String _gameMode = "pvp";
   String get gameMode => _gameMode;
@@ -63,6 +75,7 @@ class SessionService extends ChangeNotifier {
 
     socket.on("match:found", _onMatchFound);
     socket.on("queue:error", _onQueueError);
+    socket.on("move:made", _onMoveMade);
 
     return socket;
   }
@@ -70,7 +83,7 @@ class SessionService extends ChangeNotifier {
   Future<void> connectSocket() async {
     final prefs = await SharedPreferences.getInstance();
     final token = prefs.getString(_tokenKey);
-    _socket.auth = {if (token != null) "token": token};
+    _socket.auth = {"token": ?token};
     _socket.connect();
   }
 
@@ -106,10 +119,36 @@ class SessionService extends ChangeNotifier {
     notifyListeners();
   }
 
-  void makeMove(String move) {
+  void _onMoveMade(dynamic data) {
+    // turn == my color means the opponent just moved
+    if (data["matchId"] != _matchId || data["turn"] != _playerSide.name) return;
+
+    _opponentMoveController.add((
+      from: Squares.fromNotation(data["from"])!.index,
+      to: Squares.fromNotation(data["to"])!.index,
+      promotion: _promotionTypes[data["promotion"]],
+    ));
+  }
+
+  void makeMove(MoveModel move) {
     if (!_isOnline) return;
 
-    _socket.emit("make_move", {"matchId": _matchId, "move": move});
+    final isPromotion =
+        move.moveFlag == MoveFlags.promotion ||
+        move.moveFlag == MoveFlags.promotionCapture;
+
+    _socket.emitWithAck(
+      "move",
+      {
+        "from": Squares.fromIndex(move.from)!.notation,
+        "to": Squares.fromIndex(move.to)!.notation,
+        if (isPromotion) "promotion": _promotionCodes[move.piecePromotedTo],
+      },
+      ack: (res) {
+        // TODO section 5: reload the position from the server
+        if (res["error"] != null) debugPrint("move rejected: ${res["error"]}");
+      },
+    );
   }
 
   void endMatch(String winner, String result) {
