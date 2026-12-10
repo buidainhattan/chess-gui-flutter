@@ -87,7 +87,10 @@ class _GameModeMenuState extends State<GameModeMenu> {
         context.pop(status);
       }
 
-      context.go("/pvp/normal/match");
+      context.go("/online/match");
+    } else if (status == MatchMakingStatus.cancelled && isDialogOpen) {
+      isDialogOpen = false;
+      context.pop(status);
     }
   }
 

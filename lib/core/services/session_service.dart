@@ -6,9 +6,11 @@ import 'package:socket_io_client/socket_io_client.dart'
 import 'package:chess_app/core/constants/all_enum.dart';
 import 'package:chess_app/features/main_menu/model/time_setting_model.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class SessionService extends ChangeNotifier {
-  late IO.Socket _socket;
+  static const _tokenKey = "guest_token";
+  late final IO.Socket _socket = _createSocket();
 
   bool _isOnline = false;
   bool get isOnline => _isOnline;
@@ -21,7 +23,8 @@ class SessionService extends ChangeNotifier {
   Sides _playerSide = Sides.white;
   Sides get playerSide => _playerSide;
 
-  late StreamController<String> _opponentMoveController;
+  final StreamController<String> _opponentMoveController =
+      StreamController<String>.broadcast();
   Stream<String> get opponentMoveStream => _opponentMoveController.stream;
 
   String _gameMode = "pvp";
@@ -31,8 +34,8 @@ class SessionService extends ChangeNotifier {
   TimeSetting _timeSetting = TimeSetting(10, 0);
   TimeSetting get timeSetting => _timeSetting;
 
-  void connectSocket() {
-    _socket = IO.io(
+  IO.Socket _createSocket() {
+    final socket = IO.io(
       "http://localhost:3000",
       IO.OptionBuilder()
           .setTransports(["websocket"])
@@ -40,52 +43,67 @@ class SessionService extends ChangeNotifier {
           .build(),
     );
 
-    _socket.connect();
+    socket.onConnect((_) => _isOnline = true);
 
-    _socket.onConnect((_) {
-      _isOnline = true;
-    });
-
-    _socket.onDisconnect((_) {
+    socket.onDisconnect((_) {
       _isOnline = false;
+      // The server drops us from the queue on disconnect
+      if (_matchMakingStatus == MatchMakingStatus.pending) {
+        _matchMakingStatus = MatchMakingStatus.cancelled;
+        notifyListeners();
+      }
     });
+
+    socket.on("session", (data) async {
+      final token = data["token"] as String;
+      socket.auth = {"token": token}; // used by automatic reconnects
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_tokenKey, token);
+    });
+
+    socket.on("match:found", _onMatchFound);
+    socket.on("queue:error", _onQueueError);
+
+    return socket;
+  }
+
+  Future<void> connectSocket() async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString(_tokenKey);
+    _socket.auth = {if (token != null) "token": token};
+    _socket.connect();
   }
 
   void disconnectSocket() {
     _matchId = null;
+    _matchInProgress = false;
+    _playerSide = Sides.white; // so offline games don't inherit black
     _socket.disconnect();
   }
 
   void joinMatchMaking() {
     _matchMakingStatus = MatchMakingStatus.pending;
     notifyListeners();
-
-    _socket.on("match_start", (data) {
-      _matchInProgress = true;
-      _opponentMoveController = StreamController<String>.broadcast();
-      _matchId = data["id"];
-      if (_socket.id == data["playerWhiteId"]) {
-        _playerSide = Sides.white;
-      } else {
-        _playerSide = Sides.black;
-      }
-      _matchMakingStatus = MatchMakingStatus.matchFound;
-      notifyListeners();
-
-      _socket.clearListeners();
-      _socket.on("opponent_move", (data) {
-        _opponentMoveController.add(data["move"]);
-      });
-    });
-
-    _socket.emit("join_match_making");
+    _socket.emit("queue:join");
   }
 
   void leaveMatchMaking() {
     _matchMakingStatus = MatchMakingStatus.cancelled;
+    _socket.emit("queue:leave");
+  }
 
-    _socket.clearListeners();
-    _socket.emit("leave_match_making");
+  void _onMatchFound(dynamic data) {
+    _matchId = data["matchId"] as String;
+    _playerSide = data["color"] == "white" ? Sides.white : Sides.black;
+    _matchInProgress = true;
+    _matchMakingStatus = MatchMakingStatus.matchFound;
+    notifyListeners();
+  }
+
+  void _onQueueError(dynamic data) {
+    debugPrint("queue:error ${data["error"]}");
+    _matchMakingStatus = MatchMakingStatus.cancelled;
+    notifyListeners();
   }
 
   void makeMove(String move) {
@@ -115,7 +133,7 @@ class SessionService extends ChangeNotifier {
         );
         _matchInProgress = false;
       }
-      
+
       disconnectSocket();
     }
   }

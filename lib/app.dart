@@ -84,13 +84,17 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           },
           routes: [
             GoRoute(
-              path: "/pvp/:timemode(blitz|rapid|normal)/match",
-              builder: (context, state) {
-                return Loading();
-              },
+              path: "/online/match",
+              builder: (context, state) => Loading(),
               onExit: (context, state) {
                 sessionService.leaveMatch();
                 return true;
+              },
+            ),
+            GoRoute(
+              path: "/pvp/:timemode(blitz|rapid|normal)/match",
+              builder: (context, state) {
+                return Loading();
               },
             ),
             GoRoute(
