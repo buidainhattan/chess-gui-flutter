@@ -8,6 +8,7 @@ class MatchEndDialog extends StatelessWidget {
   final POVResult result;
   final MatchResult matchResult;
   final ConnectionMode connectionMode;
+  final Sides playerSide;
   final String whitePlayerName;
   final String blackPlayerName;
   final int moveCount;
@@ -18,6 +19,7 @@ class MatchEndDialog extends StatelessWidget {
     required POVResult result,
     required MatchResult matchResult,
     required ConnectionMode connectionMode,
+    required Sides playerSide,
     required String whitePlayerName,
     required String blackPlayerName,
     required int moveCount,
@@ -35,6 +37,7 @@ class MatchEndDialog extends StatelessWidget {
         result: result,
         matchResult: matchResult,
         connectionMode: connectionMode,
+        playerSide: playerSide,
         whitePlayerName: whitePlayerName,
         blackPlayerName: blackPlayerName,
         moveCount: moveCount,
@@ -47,6 +50,7 @@ class MatchEndDialog extends StatelessWidget {
     required this.result,
     required this.matchResult,
     required this.connectionMode,
+    required this.playerSide,
     required this.whitePlayerName,
     required this.blackPlayerName,
     required this.moveCount,
@@ -54,6 +58,15 @@ class MatchEndDialog extends StatelessWidget {
   });
 
   bool get _isOnline => connectionMode == ConnectionMode.online;
+
+  // result is from the player's view; scores are laid out white/black
+  POVResult get _whiteResult => playerSide == Sides.white
+      ? result
+      : switch (result) {
+          POVResult.win => POVResult.lose,
+          POVResult.lose => POVResult.win,
+          _ => result,
+        };
 
   String get _resultLabel => switch (result) {
     POVResult.win => _isOnline ? 'You won!' : 'White wins!',
@@ -73,7 +86,7 @@ class MatchEndDialog extends StatelessWidget {
     MatchResult.checkmate => 'Checkmate',
     MatchResult.resignation => 'Resignation',
     MatchResult.timeout => 'Timeout',
-    MatchResult.draw => 'Draw agreed',
+    MatchResult.draw => 'Draw',
   };
 
   Color _iconBackground(ColorScheme cs) => switch (result) {
@@ -83,20 +96,20 @@ class MatchEndDialog extends StatelessWidget {
     POVResult.ongoing => cs.surfaceContainerHighest,
   };
 
-  ({String white, String black}) get _scores => switch (result) {
+  ({String white, String black}) get _scores => switch (_whiteResult) {
     POVResult.win => (white: '1', black: '0'),
     POVResult.lose => (white: '0', black: '1'),
     POVResult.draw => (white: '½', black: '½'),
     POVResult.ongoing => (white: '-', black: '-'),
   };
 
-  Color _whiteScoreColor(ColorScheme cs) => switch (result) {
+  Color _whiteScoreColor(ColorScheme cs) => switch (_whiteResult) {
     POVResult.win => cs.primary,
     POVResult.lose => cs.error,
     _ => cs.onSurfaceVariant,
   };
 
-  Color _blackScoreColor(ColorScheme cs) => switch (result) {
+  Color _blackScoreColor(ColorScheme cs) => switch (_whiteResult) {
     POVResult.win => cs.error,
     POVResult.lose => cs.primary,
     _ => cs.onSurfaceVariant,

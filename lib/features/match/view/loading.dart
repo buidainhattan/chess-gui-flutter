@@ -20,12 +20,14 @@ class Loading extends StatefulWidget {
 
 class _LoadingState extends State<Loading> {
   late final Future<_InitializedData> _initAll;
+  late final bool _isOnlineMatch;
 
   @override
   void initState() {
     super.initState();
     final SessionService sessionService = context.read<SessionService>();
     final SettingsService settingsService = context.read<SettingsService>();
+    _isOnlineMatch = sessionService.isOnline;
     _initAll = _initializeAll(sessionService, settingsService);
   }
 
@@ -52,6 +54,7 @@ class _LoadingState extends State<Loading> {
     await chessBoardViewmodel.initializeChessBoard();
 
     timerViewmodel.setAndStartTimer(setting: sessionService.timeSetting);
+    matchManagerService.listenForRemoteEnd();
 
     return _InitializedData(
       matchManagerService: matchManagerService,
@@ -76,7 +79,9 @@ class _LoadingState extends State<Loading> {
             providers: [
               Provider<MatchManagerService>(
                 create: (_) => data.matchManagerService,
-                dispose: (_, service) => service.dispose(),
+                dispose: (_, service) {
+                  if (!_isOnlineMatch) service.dispose();
+                },
               ),
               ChangeNotifierProvider.value(value: data.chessBoardViewmodel),
               ChangeNotifierProvider.value(value: data.matchViewmodel),
@@ -89,6 +94,19 @@ class _LoadingState extends State<Loading> {
         return Center(child: Text('${asyncSnapshot.error}'));
       },
     );
+  }
+
+  @override
+  void dispose() {
+    if (_isOnlineMatch) {
+      _initAll.then((data) {
+        data.timerViewmodel.dispose();
+        data.matchViewmodel.dispose();
+        data.chessBoardViewmodel.dispose();
+        data.matchManagerService.dispose();
+      });
+    }
+    super.dispose();
   }
 }
 

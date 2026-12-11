@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 typedef RemoteMove = ({int from, int to, PieceTypes? promotion});
+typedef RemoteMatchEnd = ({Sides winner, MatchResult result});
 
 class SessionService extends ChangeNotifier {
   static const _tokenKey = "guest_token";
@@ -38,6 +39,9 @@ class SessionService extends ChangeNotifier {
   final StreamController<RemoteMove> _opponentMoveController =
       StreamController<RemoteMove>.broadcast();
   Stream<RemoteMove> get opponentMoveStream => _opponentMoveController.stream;
+
+  // A notifier, so a result arriving during loading isn't lost
+  final ValueNotifier<RemoteMatchEnd?> matchEnd = ValueNotifier(null);
 
   String _gameMode = "pvp";
   String get gameMode => _gameMode;
@@ -76,6 +80,7 @@ class SessionService extends ChangeNotifier {
     socket.on("match:found", _onMatchFound);
     socket.on("queue:error", _onQueueError);
     socket.on("move:made", _onMoveMade);
+    socket.on("match:ended", _onMatchEnded);
 
     return socket;
   }
@@ -106,11 +111,26 @@ class SessionService extends ChangeNotifier {
   }
 
   void _onMatchFound(dynamic data) {
+    matchEnd.value = null;
     _matchId = data["matchId"] as String;
     _playerSide = data["color"] == "white" ? Sides.white : Sides.black;
     _matchInProgress = true;
     _matchMakingStatus = MatchMakingStatus.matchFound;
     notifyListeners();
+  }
+
+  void _onMatchEnded(dynamic data) {
+    if (data["matchId"] != _matchId) return;
+
+    _matchInProgress = false;
+    matchEnd.value = (
+      winner: Sides.fromName(data["winner"] as String? ?? "") ?? Sides.color_NB,
+      result: switch (data["reason"]) {
+        "checkmate" => MatchResult.checkmate,
+        "resign" || "abandoned" => MatchResult.resignation,
+        _ => MatchResult.draw,
+      },
+    );
   }
 
   void _onQueueError(dynamic data) {
@@ -151,30 +171,9 @@ class SessionService extends ChangeNotifier {
     );
   }
 
-  void endMatch(String winner, String result) {
-    if (!_isOnline) return;
-
-    _matchInProgress = false;
-
-    _socket.emit("match_ended", {
-      "matchId": _matchId,
-      "winner": winner.toUpperCase(),
-      "result": result.toUpperCase(),
-    });
-  }
-
   void leaveMatch() {
-    if (_isOnline) {
-      if (_matchInProgress) {
-        endMatch(
-          Sides.opposite(_playerSide).name,
-          MatchResult.resignation.name,
-        );
-        _matchInProgress = false;
-      }
-
-      disconnectSocket();
-    }
+    if (_isOnline && _matchInProgress) _socket.emit("resign");
+    disconnectSocket();
   }
 
   void updateGameMode(String mode) {
@@ -194,6 +193,7 @@ class SessionService extends ChangeNotifier {
     _socket.disconnect();
     _socket.dispose();
     _opponentMoveController.close();
+    matchEnd.dispose();
     super.dispose();
   }
 }

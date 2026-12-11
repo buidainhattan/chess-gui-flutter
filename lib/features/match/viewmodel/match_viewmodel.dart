@@ -10,6 +10,7 @@ class MatchViewmodel extends ChangeNotifier {
   final SettingsService _settingsService;
   final MatchManagerService _matchManagerService;
 
+  bool get isOnline => _matchManagerService.isOnlineMatch;
   late bool botEnabled;
 
   late final String playerOneName;

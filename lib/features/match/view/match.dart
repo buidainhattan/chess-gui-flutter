@@ -22,18 +22,31 @@ class Match extends StatefulWidget {
 class _MatchState extends State<Match> {
   late final MatchViewmodel matchViewmodel;
 
+  bool _resultShown = false;
+
   void _onMatchResultChanged() {
-    if (matchViewmodel.result != null) {
+    if (!_resultShown && matchViewmodel.result != null) {
+      _resultShown = true;
+
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
+
+        final bool isWhite = matchViewmodel.playerOneSide == Sides.white;
 
         MatchEndDialog.show(
           context,
           result: matchViewmodel.result!.resultPOV,
           matchResult: matchViewmodel.result!.result,
-          connectionMode: ConnectionMode.offline,
-          whitePlayerName: matchViewmodel.playerOneName,
-          blackPlayerName: matchViewmodel.playerTwoName,
+          connectionMode: matchViewmodel.isOnline
+              ? ConnectionMode.online
+              : ConnectionMode.offline,
+          playerSide: matchViewmodel.playerOneSide,
+          whitePlayerName: isWhite
+              ? matchViewmodel.playerOneName
+              : matchViewmodel.playerTwoName,
+          blackPlayerName: isWhite
+              ? matchViewmodel.playerTwoName
+              : matchViewmodel.playerOneName,
           moveCount: (matchViewmodel.algebraicHistory.length / 2).ceil(),
           duration: matchViewmodel.elapsedTime,
         );
@@ -46,6 +59,7 @@ class _MatchState extends State<Match> {
     super.initState();
     matchViewmodel = context.read<MatchViewmodel>();
     matchViewmodel.addListener(_onMatchResultChanged);
+    _onMatchResultChanged();
   }
 
   @override

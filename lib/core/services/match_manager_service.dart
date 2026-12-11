@@ -34,6 +34,9 @@ class MatchManagerService {
 
   final ValueNotifier<MatchEndResult?> resultNotifier = ValueNotifier(null);
 
+  late final bool _isOnlineMatch;
+  bool get isOnlineMatch => _isOnlineMatch;
+
   bool _botEnabled = false;
   bool get botEnabled => _botEnabled;
 
@@ -61,6 +64,7 @@ class MatchManagerService {
   MatchManagerService(this._sessionService);
 
   void initialSet(String fen, Sides playerOneSide, bool isBotEnabled) {
+    _isOnlineMatch = _sessionService.isOnline;
     _botEnabled = isBotEnabled;
     _fen = fen.isEmpty ? FENHelper.startFEN : fen;
     _fenHelper = stringFENParser(_fen);
@@ -75,6 +79,24 @@ class MatchManagerService {
     );
     _matchStateHistory = [];
     _algebraicHistory = [];
+  }
+
+  void listenForRemoteEnd() {
+    if (!_isOnlineMatch) return;
+    _sessionService.matchEnd.addListener(_onRemoteMatchEnd);
+    _onRemoteMatchEnd(); // it may have ended while loading
+  }
+
+  void _onRemoteMatchEnd() {
+    final end = _sessionService.matchEnd.value;
+    if (end == null || resultNotifier.value != null) return;
+
+    final pov = end.winner == Sides.color_NB
+        ? POVResult.draw
+        : end.winner == _playerOneSide
+        ? POVResult.win
+        : POVResult.lose;
+    _finishMatch(pov, end.result);
   }
 
   Future<void> switchSide({bool isCheckmate = false}) async {
@@ -191,9 +213,13 @@ class MatchManagerService {
   }
 
   void _endMatch(POVResult resultPOV, Sides winner, MatchResult result) {
+    if (_isOnlineMatch) return; // the server decides
+    _finishMatch(resultPOV, result);
+  }
+
+  void _finishMatch(POVResult resultPOV, MatchResult result) {
     _elapsedTime = DateTime.now().difference(_startedAt);
     resultNotifier.value = MatchEndResult(resultPOV, result);
-    _sessionService.endMatch(winner.name, result.name);
   }
 
   int _updateFullMoveNumber() {
@@ -208,6 +234,7 @@ class MatchManagerService {
   }
 
   void dispose() {
+    _sessionService.matchEnd.removeListener(_onRemoteMatchEnd);
     _stateController.close();
     _algebraicHistoryController.close();
     _redoSignalController.close();

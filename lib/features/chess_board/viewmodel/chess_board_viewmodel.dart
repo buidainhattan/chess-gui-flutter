@@ -32,6 +32,8 @@ class ChessBoardViewmodel extends ChangeNotifier {
       _playerOneSide == _matchManagerService.matchState.activeSide;
   bool get _isRemoteTurn =>
       _sessionService.isOnline && !_matchManagerService.isPlayerOneTurn();
+  bool get _endedOnline =>
+      _sessionService.isOnline && _result != POVResult.ongoing;
 
   late BoardState _boardState;
   BoardState get boardState => _boardState;
@@ -241,6 +243,7 @@ class ChessBoardViewmodel extends ChangeNotifier {
       }
 
       moveConfirmCompleter = Completer<bool>();
+      if (_endedOnline) moveConfirmCompleter!.complete(false);
       final bool isConfirmed = await moveConfirmCompleter!.future;
       moveConfirmCompleter = null; // Clean up
 
@@ -411,6 +414,7 @@ class ChessBoardViewmodel extends ChangeNotifier {
   Future<void> promotePiece({
     PieceTypes piecePromotedTo = PieceTypes.queen,
   }) async {
+    if (_endedOnline) return;
     int? squareIndex = _boardState.promoteSquareIndex;
     if (squareIndex == null) return;
 
@@ -550,6 +554,18 @@ class ChessBoardViewmodel extends ChangeNotifier {
     final result = _matchManagerService.resultNotifier.value;
     if (result == null) return;
     _result = result.resultPOV;
+    if (_endedOnline) _cancelPendingMove();
+    notifyListeners();
+  }
+
+  void _cancelPendingMove() {
+    final completer = moveConfirmCompleter;
+    if (completer != null) {
+      if (!completer.isCompleted) completer.complete(false);
+    } else if (_isPromotion) {
+      _boardState = _boardStateHistory.last;
+      _isPromotion = false;
+    }
   }
 
   @override

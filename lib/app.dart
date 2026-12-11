@@ -86,7 +86,29 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             GoRoute(
               path: "/online/match",
               builder: (context, state) => Loading(),
-              onExit: (context, state) {
+              onExit: (context, state) async {
+                if (sessionService.matchInProgress) {
+                  final confirmed = await showDialog<bool>(
+                    context: context,
+                    builder: (dialogContext) => AlertDialog(
+                      title: const Text("Resign match?"),
+                      content: const Text("Leaving now counts as a loss."),
+                      actions: [
+                        TextButton(
+                          onPressed: () =>
+                              Navigator.of(dialogContext).pop(false),
+                          child: const Text("Stay"),
+                        ),
+                        TextButton(
+                          onPressed: () =>
+                              Navigator.of(dialogContext).pop(true),
+                          child: const Text("Resign"),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (confirmed != true) return false;
+                }
                 sessionService.leaveMatch();
                 return true;
               },
