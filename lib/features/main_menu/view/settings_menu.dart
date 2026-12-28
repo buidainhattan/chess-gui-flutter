@@ -1012,7 +1012,7 @@ class _SoundSectionState extends State<_SoundSection> {
 // ---------------------------------------------------------------------------
 // Notifications section
 // ---------------------------------------------------------------------------
-
+/*
 class _NotificationsSection extends StatelessWidget {
   const _NotificationsSection();
 
@@ -1042,6 +1042,7 @@ class _NotificationsSection extends StatelessWidget {
     );
   }
 }
+*/
 
 // ---------------------------------------------------------------------------
 // _ThemeColorPicker
