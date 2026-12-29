@@ -10,10 +10,12 @@ import 'package:chess_app/features/chess_board/helper/fen_helper.dart';
 import 'package:chess_app/features/chess_board/model/move_model.dart';
 import 'package:chess_app/features/match/model/match_end_result_model.dart';
 import 'package:chess_app/features/match/model/match_state_model.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
 class MatchManagerService {
   final SessionService _sessionService;
+
+    ValueListenable<bool> get matchStarted => _sessionService.matchStarted;
 
   late final FENHelper _fenHelper;
   FENHelper get fenHelper => _fenHelper;

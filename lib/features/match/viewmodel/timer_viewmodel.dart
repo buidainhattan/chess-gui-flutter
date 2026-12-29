@@ -57,7 +57,19 @@ class TimerViewmodel extends ChangeNotifier {
     playerOneTime = _playerOneRemainingTime.toFormattedString();
     playerTwoTime = _playerTwoRemainingTime.toFormattedString();
 
-    _startTimer();
+    if (_matchManagerService.isOnlineMatch) {
+      _matchManagerService.matchStarted.addListener(_onMatchStart);
+      _onMatchStart(); // it may have started already
+    } else {
+      _startTimer();
+    }
+  }
+
+  void _onMatchStart() {
+    if (_matchManagerService.matchStarted.value &&
+        _matchManagerService.resultNotifier.value == null) {
+      _startTimer();
+    }
   }
 
   void _onMatchEnd() {
@@ -127,6 +139,7 @@ class TimerViewmodel extends ChangeNotifier {
   void dispose() {
     _matchStateSubscription.cancel();
     _timer?.cancel();
+    _matchManagerService.matchStarted.removeListener(_onMatchStart);
     _matchManagerService.resultNotifier.removeListener(_onMatchEnd);
     super.dispose();
   }

@@ -40,6 +40,8 @@ class SessionService extends ChangeNotifier {
       StreamController<RemoteMove>.broadcast();
   Stream<RemoteMove> get opponentMoveStream => _opponentMoveController.stream;
 
+  // A notifier, so an early start isn't lost
+  final ValueNotifier<bool> matchStarted = ValueNotifier(false);
   // A notifier, so a result arriving during loading isn't lost
   final ValueNotifier<RemoteMatchEnd?> matchEnd = ValueNotifier(null);
 
@@ -78,6 +80,9 @@ class SessionService extends ChangeNotifier {
     });
 
     socket.on("match:found", _onMatchFound);
+    socket.on("match:start", (data) {
+      if (data["matchId"] == _matchId) matchStarted.value = true;
+    });
     socket.on("queue:error", _onQueueError);
     socket.on("move:made", _onMoveMade);
     socket.on("match:ended", _onMatchEnded);
@@ -111,6 +116,7 @@ class SessionService extends ChangeNotifier {
   }
 
   void _onMatchFound(dynamic data) {
+    matchStarted.value = false;
     matchEnd.value = null;
     _matchId = data["matchId"] as String;
     _playerSide = data["color"] == "white" ? Sides.white : Sides.black;
@@ -211,6 +217,7 @@ class SessionService extends ChangeNotifier {
     _socket.disconnect();
     _socket.dispose();
     _opponentMoveController.close();
+    matchStarted.dispose();
     matchEnd.dispose();
     super.dispose();
   }

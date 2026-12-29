@@ -135,6 +135,7 @@ class ChessBoardViewmodel extends ChangeNotifier {
     }
 
     if (_matchManagerService.isOnlineMatch) {
+      _matchManagerService.matchStarted.addListener(_onMatchStart);
       _opponentMoveSubscription = _sessionService.opponentMoveStream.listen((
         remote,
       ) async {
@@ -155,6 +156,11 @@ class ChessBoardViewmodel extends ChangeNotifier {
 
     _isInitialized = true;
     await _startTurn();
+  }
+
+  void _onMatchStart() {
+    _lockBoard = !_matchManagerService.isPlayerOneTurn();
+    notifyListeners();
   }
 
   Future<void> _parseFEN() async {
@@ -179,8 +185,8 @@ class ChessBoardViewmodel extends ChangeNotifier {
 
     if (_matchManagerService.isOnlineMatch) {
       _lockBoard =
-          _matchManagerService.playerOneSide !=
-          _matchManagerService.matchState.activeSide;
+          !_matchManagerService.matchStarted.value ||
+          !_matchManagerService.isPlayerOneTurn();
       notifyListeners();
     }
 
@@ -583,6 +589,7 @@ class ChessBoardViewmodel extends ChangeNotifier {
     );
     _opponentMoveSubscription?.cancel();
     _redoSignalSubscription.cancel();
+    _matchManagerService.matchStarted.removeListener(_onMatchStart);
     _matchManagerService.resultNotifier.removeListener(_onMatchEnd);
     super.dispose();
   }
