@@ -15,7 +15,8 @@ import 'package:flutter/foundation.dart';
 class MatchManagerService {
   final SessionService _sessionService;
 
-    ValueListenable<bool> get matchStarted => _sessionService.matchStarted;
+  ValueListenable<RemoteClock?> get clock => _sessionService.clock;
+  ValueListenable<bool> get matchStarted => _sessionService.matchStarted;
 
   late final FENHelper _fenHelper;
   FENHelper get fenHelper => _fenHelper;

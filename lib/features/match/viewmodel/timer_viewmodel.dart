@@ -44,6 +44,8 @@ class TimerViewmodel extends ChangeNotifier {
   }
 
   void setAndStartTimer({TimeSetting? setting}) {
+    if (_matchManagerService.isOnlineMatch) setting = null;
+
     if (setting == null) {
       _playerOneRemainingTime = _playerTwoRemainingTime = const Duration(
         minutes: 10,
@@ -58,18 +60,32 @@ class TimerViewmodel extends ChangeNotifier {
     playerTwoTime = _playerTwoRemainingTime.toFormattedString();
 
     if (_matchManagerService.isOnlineMatch) {
-      _matchManagerService.matchStarted.addListener(_onMatchStart);
-      _onMatchStart(); // it may have started already
+      _matchManagerService.clock.addListener(_onServerClock);
+      _onServerClock();
     } else {
       _startTimer();
     }
   }
 
-  void _onMatchStart() {
-    if (_matchManagerService.matchStarted.value &&
-        _matchManagerService.resultNotifier.value == null) {
+  void _onServerClock() {
+    final clock = _matchManagerService.clock.value;
+    if (clock == null) return;
+
+    final isWhite = _playerOneSide == Sides.white;
+    _playerOneRemainingTime = isWhite ? clock.white : clock.black;
+    _playerTwoRemainingTime = isWhite ? clock.black : clock.white;
+    playerOneTime = _playerOneRemainingTime.toFormattedString();
+    playerTwoTime = _playerTwoRemainingTime.toFormattedString();
+    _lastTickTime = DateTime.now();
+
+    final running = clock.running;
+    if (running == null || _matchManagerService.resultNotifier.value != null) {
+      _stopTimer();
+    } else {
+      _sideToMove = running;
       _startTimer();
     }
+    notifyListeners();
   }
 
   void _onMatchEnd() {
@@ -139,7 +155,7 @@ class TimerViewmodel extends ChangeNotifier {
   void dispose() {
     _matchStateSubscription.cancel();
     _timer?.cancel();
-    _matchManagerService.matchStarted.removeListener(_onMatchStart);
+    _matchManagerService.clock.removeListener(_onServerClock);
     _matchManagerService.resultNotifier.removeListener(_onMatchEnd);
     super.dispose();
   }

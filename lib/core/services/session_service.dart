@@ -9,6 +9,7 @@ import 'package:chess_app/features/chess_board/model/move_model.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+typedef RemoteClock = ({Duration white, Duration black, Sides? running});
 typedef RemoteMove = ({int from, int to, PieceTypes? promotion});
 typedef RemoteMatchEnd = ({Sides winner, MatchResult result});
 
@@ -40,6 +41,7 @@ class SessionService extends ChangeNotifier {
       StreamController<RemoteMove>.broadcast();
   Stream<RemoteMove> get opponentMoveStream => _opponentMoveController.stream;
 
+  final ValueNotifier<RemoteClock?> clock = ValueNotifier(null);
   // A notifier, so an early start isn't lost
   final ValueNotifier<bool> matchStarted = ValueNotifier(false);
   // A notifier, so a result arriving during loading isn't lost
@@ -81,7 +83,9 @@ class SessionService extends ChangeNotifier {
 
     socket.on("match:found", _onMatchFound);
     socket.on("match:start", (data) {
-      if (data["matchId"] == _matchId) matchStarted.value = true;
+      if (data["matchId"] != _matchId) return;
+      _syncClock(data);
+      matchStarted.value = true;
     });
     socket.on("queue:error", _onQueueError);
     socket.on("move:made", _onMoveMade);
@@ -116,6 +120,7 @@ class SessionService extends ChangeNotifier {
   }
 
   void _onMatchFound(dynamic data) {
+    clock.value = null;
     matchStarted.value = false;
     matchEnd.value = null;
     _matchId = data["matchId"] as String;
@@ -129,6 +134,7 @@ class SessionService extends ChangeNotifier {
     if (data["matchId"] != _matchId) return;
 
     _matchInProgress = false;
+    _syncClock(data);
     matchEnd.value = (
       winner: Sides.fromName(data["winner"] as String? ?? "") ?? Sides.color_NB,
       result: switch (data["reason"]) {
@@ -145,8 +151,20 @@ class SessionService extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _syncClock(dynamic data) {
+    final c = data["clock"];
+    if (data["matchId"] != _matchId || c == null) return;
+
+    clock.value = (
+      white: Duration(milliseconds: (c["white"] as num).toInt()),
+      black: Duration(milliseconds: (c["black"] as num).toInt()),
+      running: Sides.fromName(c["running"] as String? ?? ""),
+    );
+  }
+
   void _onMoveMade(dynamic data) {
     // turn == my color means the opponent just moved
+    _syncClock(data);
     if (data["matchId"] != _matchId || data["turn"] != _playerSide.name) return;
 
     _opponentMoveController.add((
@@ -217,6 +235,7 @@ class SessionService extends ChangeNotifier {
     _socket.disconnect();
     _socket.dispose();
     _opponentMoveController.close();
+    clock.dispose();
     matchStarted.dispose();
     matchEnd.dispose();
     super.dispose();
