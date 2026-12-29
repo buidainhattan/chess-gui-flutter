@@ -31,9 +31,10 @@ class ChessBoardViewmodel extends ChangeNotifier {
   bool get isPOVTurn =>
       _playerOneSide == _matchManagerService.matchState.activeSide;
   bool get _isRemoteTurn =>
-      _sessionService.isOnline && !_matchManagerService.isPlayerOneTurn();
+      _matchManagerService.isOnlineMatch &&
+      !_matchManagerService.isPlayerOneTurn();
   bool get _endedOnline =>
-      _sessionService.isOnline && _result != POVResult.ongoing;
+      _matchManagerService.isOnlineMatch && _result != POVResult.ongoing;
 
   late BoardState _boardState;
   BoardState get boardState => _boardState;
@@ -133,7 +134,7 @@ class ChessBoardViewmodel extends ChangeNotifier {
       _boardState.copyWith(pieceKeys: pieceKeys);
     }
 
-    if (_sessionService.isOnline) {
+    if (_matchManagerService.isOnlineMatch) {
       _opponentMoveSubscription = _sessionService.opponentMoveStream.listen((
         remote,
       ) async {
@@ -176,7 +177,7 @@ class ChessBoardViewmodel extends ChangeNotifier {
       _matchManagerService.pushMatchStateHistory();
     }
 
-    if (_sessionService.isOnline) {
+    if (_matchManagerService.isOnlineMatch) {
       _lockBoard =
           _matchManagerService.playerOneSide !=
           _matchManagerService.matchState.activeSide;
@@ -274,7 +275,8 @@ class ChessBoardViewmodel extends ChangeNotifier {
   }
 
   void _sendIfOnline(MoveModel move) {
-    if (_sessionService.isOnline && _matchManagerService.isPlayerOneTurn()) {
+    if (_matchManagerService.isOnlineMatch &&
+        _matchManagerService.isPlayerOneTurn()) {
       _sessionService.makeMove(move);
     }
   }
