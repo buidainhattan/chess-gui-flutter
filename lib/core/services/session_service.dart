@@ -171,6 +171,21 @@ class SessionService extends ChangeNotifier {
     );
   }
 
+  // Ack only: any payload would take the ack's place on the server
+  void sendMatchReady() {
+    if (!_isOnline || !_matchInProgress) return;
+
+    _socket.emitWithAck(
+      "match:ready",
+      null,
+      ack: (res) {
+        if (res["error"] != null) {
+          debugPrint("match:ready rejected: ${res["error"]}");
+        }
+      },
+    );
+  }
+
   void leaveMatch() {
     if (_isOnline && _matchInProgress) _socket.emit("resign");
     disconnectSocket();

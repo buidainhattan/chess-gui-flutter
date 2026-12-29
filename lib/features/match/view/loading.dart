@@ -55,6 +55,7 @@ class _LoadingState extends State<Loading> {
 
     timerViewmodel.setAndStartTimer(setting: sessionService.timeSetting);
     matchManagerService.listenForRemoteEnd();
+    if (_isOnlineMatch) sessionService.sendMatchReady();
 
     return _InitializedData(
       matchManagerService: matchManagerService,
