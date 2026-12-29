@@ -187,7 +187,10 @@ class SessionService extends ChangeNotifier {
   }
 
   void leaveMatch() {
-    if (_isOnline && _matchInProgress) _socket.emit("resign");
+    // Ack only, like match:ready. The reply is ignored since we disconnect right away
+    if (_isOnline && _matchInProgress) {
+      _socket.emitWithAck("resign", null, ack: (_) {});
+    }
     disconnectSocket();
   }
 
