@@ -36,6 +36,8 @@ class ChessBoardViewmodel extends ChangeNotifier {
   bool get _endedOnline =>
       _matchManagerService.isOnlineMatch && _result != POVResult.ongoing;
 
+  int _boardVersion = 0;
+  int get boardVersion => _boardVersion;
   late BoardState _boardState;
   BoardState get boardState => _boardState;
   BoardState? _rollbackState;
@@ -126,16 +128,9 @@ class ChessBoardViewmodel extends ChangeNotifier {
 
     await _parseFEN();
 
-    for (var piece in _boardState.pieceList.values) {
-      final int pieceSquareIndex = piece.index;
-      final String pieceKey = piece.key;
-      List<String> pieceKeys = _boardState.pieceKeys;
-      pieceKeys[pieceSquareIndex] = pieceKey;
-      _boardState.copyWith(pieceKeys: pieceKeys);
-    }
-
     if (_matchManagerService.isOnlineMatch) {
       _matchManagerService.matchStarted.addListener(_onMatchStart);
+      _matchManagerService.remoteState.addListener(_onRemoteState);
       _opponentMoveSubscription = _sessionService.opponentMoveStream.listen((
         remote,
       ) async {
@@ -163,6 +158,32 @@ class ChessBoardViewmodel extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> _onRemoteState() async {
+    final state = _matchManagerService.remoteState.value;
+    if (state == null) return;
+
+    _lockBoard = true;
+    _cancelPendingMove(); // drop an unconfirmed move or promotion
+    notifyListeners();
+
+    await _matchManagerService.restore(state);
+    await _parseFEN();
+
+    final matchState = _matchManagerService.matchState;
+    _boardState = _boardState.copyWith(
+      preFrom: state.lastMove?.from,
+      to: state.lastMove?.to,
+      checkedKingSquare: matchState.isChecking
+          ? await _engineBridge.getKingSquare(matchState.activeSide)
+          : null,
+    );
+    _boardStateHistory.clear();
+    _boardVersion++;
+
+    await _startTurn();
+    notifyListeners();
+  }
+
   Future<void> _parseFEN() async {
     String fen = _matchManagerService.fen;
     await _engineBridge.loadFromFEN(fen);
@@ -171,6 +192,10 @@ class ChessBoardViewmodel extends ChangeNotifier {
     Map<String, PieceModel> pieceList =
         _matchManagerService.fenHelper.pieceList;
     _boardState = BoardState(activeSide: activeSide, pieceList: pieceList);
+
+    for (final piece in _boardState.pieceList.values) {
+      _boardState.pieceKeys[piece.index] = piece.key;
+    }
   }
   // <===== End Initialization =====>
 
@@ -185,6 +210,7 @@ class ChessBoardViewmodel extends ChangeNotifier {
 
     if (_matchManagerService.isOnlineMatch) {
       _lockBoard =
+          _endedOnline ||
           !_matchManagerService.matchStarted.value ||
           !_matchManagerService.isPlayerOneTurn();
       notifyListeners();
@@ -590,6 +616,7 @@ class ChessBoardViewmodel extends ChangeNotifier {
     _opponentMoveSubscription?.cancel();
     _redoSignalSubscription.cancel();
     _matchManagerService.matchStarted.removeListener(_onMatchStart);
+    _matchManagerService.remoteState.removeListener(_onRemoteState);
     _matchManagerService.resultNotifier.removeListener(_onMatchEnd);
     super.dispose();
   }

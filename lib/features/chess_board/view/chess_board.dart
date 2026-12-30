@@ -18,6 +18,8 @@ class ChessBoard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    context.select<ChessBoardViewmodel, int>((vm) => vm.boardVersion);
+
     final ChessBoardViewmodel chessBoardViewmodel = context
         .read<ChessBoardViewmodel>();
 
@@ -307,7 +309,9 @@ class ChessBoard extends StatelessWidget {
 
                     return Positioned.fill(
                       child: ConfirmOverlay(
-                        squareIndex: isPlayerOneWhite ? toSquare : 63 - toSquare,
+                        squareIndex: isPlayerOneWhite
+                            ? toSquare
+                            : 63 - toSquare,
                         boardSize: size,
                         confirmCompleter: moveCompleter,
                         pieceWidget: Piece(

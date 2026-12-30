@@ -10,6 +10,12 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 typedef RemoteClock = ({Duration white, Duration black, Sides? running});
+typedef RemoteState = ({
+  String fen,
+  List<String> moves,
+  Map<Sides, List<PieceTypes>> captured,
+  ({int from, int to})? lastMove,
+});
 typedef RemoteMove = ({int from, int to, PieceTypes? promotion});
 typedef RemoteMatchEnd = ({Sides winner, MatchResult result});
 
@@ -24,6 +30,8 @@ class SessionService extends ChangeNotifier {
   static final _promotionTypes = {
     for (final e in _promotionCodes.entries) e.value: e.key,
   };
+  static final _pieceTypes = {..._promotionTypes, "p": PieceTypes.pawn};
+
   late final IO.Socket _socket = _createSocket();
 
   bool _isOnline = false;
@@ -42,6 +50,7 @@ class SessionService extends ChangeNotifier {
   Stream<RemoteMove> get opponentMoveStream => _opponentMoveController.stream;
 
   final ValueNotifier<RemoteClock?> clock = ValueNotifier(null);
+  final ValueNotifier<RemoteState?> remoteState = ValueNotifier(null);
   // A notifier, so an early start isn't lost
   final ValueNotifier<bool> matchStarted = ValueNotifier(false);
   // A notifier, so a result arriving during loading isn't lost
@@ -63,7 +72,13 @@ class SessionService extends ChangeNotifier {
           .build(),
     );
 
-    socket.onConnect((_) => _isOnline = true);
+    socket.onConnect((_) {
+      _isOnline = true;
+      // Also covers a match that ended while we were away
+      if (_matchInProgress) requestSync();
+    });
+
+    socket.on("match:state", _onMatchState);
 
     socket.onDisconnect((_) {
       _isOnline = false;
@@ -114,6 +129,16 @@ class SessionService extends ChangeNotifier {
     _socket.emit("queue:join");
   }
 
+  void requestSync() {
+    _socket.emitWithAck(
+      "match:sync",
+      {"matchId": _matchId},
+      ack: (res) {
+        if (res["error"] == null) _onMatchState(res);
+      },
+    );
+  }
+
   void leaveMatchMaking() {
     _matchMakingStatus = MatchMakingStatus.cancelled;
     _socket.emit("queue:leave");
@@ -121,6 +146,7 @@ class SessionService extends ChangeNotifier {
 
   void _onMatchFound(dynamic data) {
     clock.value = null;
+    remoteState.value = null;
     matchStarted.value = false;
     matchEnd.value = null;
     _matchId = data["matchId"] as String;
@@ -128,6 +154,37 @@ class SessionService extends ChangeNotifier {
     _matchInProgress = true;
     _matchMakingStatus = MatchMakingStatus.matchFound;
     notifyListeners();
+  }
+
+  void _onMatchState(dynamic data) {
+    // Reload (no _matchId yet) is to-do 2.2
+    if (_matchId == null || data["matchId"] != _matchId) return;
+
+    List<PieceTypes> pieces(String color) => [
+      for (final p in data["captured"][color]) _pieceTypes[p]!,
+    ];
+    final last = data["lastMove"];
+
+    _syncClock(data);
+    remoteState.value = (
+      fen: data["fen"] as String,
+      moves: List<String>.from(data["moves"]),
+      captured: {Sides.white: pieces("white"), Sides.black: pieces("black")},
+      lastMove: last == null
+          ? null
+          : (
+              from: Squares.fromNotation(last["from"])!.index,
+              to: Squares.fromNotation(last["to"])!.index,
+            ),
+    );
+
+    if (data["status"] == "ended") {
+      _onMatchEnded(data);
+    } else if (data["started"] == true) {
+      matchStarted.value = true;
+    } else {
+      sendMatchReady(); // a disconnect clears our ready
+    }
   }
 
   void _onMatchEnded(dynamic data) {
@@ -236,6 +293,7 @@ class SessionService extends ChangeNotifier {
     _socket.dispose();
     _opponentMoveController.close();
     clock.dispose();
+    remoteState.dispose();
     matchStarted.dispose();
     matchEnd.dispose();
     super.dispose();

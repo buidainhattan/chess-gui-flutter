@@ -16,9 +16,10 @@ class MatchManagerService {
   final SessionService _sessionService;
 
   ValueListenable<RemoteClock?> get clock => _sessionService.clock;
+  ValueListenable<RemoteState?> get remoteState => _sessionService.remoteState;
   ValueListenable<bool> get matchStarted => _sessionService.matchStarted;
 
-  late final FENHelper _fenHelper;
+  late FENHelper _fenHelper;
   FENHelper get fenHelper => _fenHelper;
   final EngineBridgeInterface _engineBridge = getEngineBridge();
 
@@ -82,6 +83,38 @@ class MatchManagerService {
     );
     _matchStateHistory = [];
     _algebraicHistory = [];
+  }
+
+  Future<void> restore(RemoteState state) async {
+    _fen = state.fen;
+    _fenHelper = stringFENParser(_fen);
+    final activeSide = _fenHelper.activeColor;
+
+    // Needed before asking about check
+    await _engineBridge.loadFromFEN(_fen);
+
+    // FEN gives the skipped square; we store the pawn's square
+    final target = _fenHelper.enPassantTarget;
+    final pawnSquare = target == null
+        ? null
+        : Squares.fromIndex(
+            target.index + (activeSide == Sides.black ? 8 : -8),
+          );
+
+    _matchState = MatchState(
+      activeSide: activeSide,
+      castlingRight: _fenHelper.castlingAvailability,
+      enPassantSquare: pawnSquare,
+      halfMoveClock: _fenHelper.halfmoveClock,
+      fullMoveNumber: _fenHelper.fullmoveNumber,
+      capturedPieces: state.captured,
+      isChecking: await _engineBridge.isKingInCheck(activeSide),
+    );
+    _matchStateHistory = [];
+    _algebraicHistory = state.moves;
+
+    _stateController.add(_matchState);
+    _algebraicHistoryController.add(_algebraicHistory);
   }
 
   void listenForRemoteEnd() {
